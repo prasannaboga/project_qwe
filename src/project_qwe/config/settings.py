@@ -1,8 +1,10 @@
+import json
 import os
+from typing import Annotated, Any
 
 from dotenv import find_dotenv
-from pydantic import model_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic import field_validator, model_validator
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 
 def _get_env_file() -> str:
@@ -21,12 +23,38 @@ class Settings(BaseSettings):
     DATABASE_URL: str = "sqlite:///data/development.sqlite"
     MCP_TODOS_PROGRESS_DELAY_SECONDS: int = 0
     USERS_CSV_FILE: str = "data/demo_users_details.csv"
+    CORS_ALLOWED_ORIGINS: Annotated[list[str], NoDecode] = [
+        "http://localhost:3000",
+        "http://127.0.0.1:3000",
+    ]
 
     model_config = SettingsConfigDict(
         env_file=_get_env_file(),
         env_file_encoding="utf-8",
         extra="ignore",
     )
+
+    @field_validator("CORS_ALLOWED_ORIGINS", mode="before")
+    @classmethod
+    def parse_cors_allowed_origins(cls, value: Any) -> list[str]:
+        """Parse comma-separated or JSON-encoded CORS origin lists."""
+        if isinstance(value, str):
+            raw = value.strip()
+            if not raw:
+                return []
+            if raw.startswith("["):
+                parsed = json.loads(raw)
+                if not isinstance(parsed, list):
+                    raise ValueError("CORS_ALLOWED_ORIGINS JSON value must be a list")
+                items = parsed
+            else:
+                items = raw.split(",")
+        elif isinstance(value, (list, tuple)):
+            items = list(value)
+        else:
+            raise ValueError("CORS_ALLOWED_ORIGINS must be a list or comma-separated string")
+
+        return [str(item).strip().rstrip("/") for item in items if str(item).strip()]
 
     @model_validator(mode="after")
     def validate_mcp_todos_progress_delay(self) -> "Settings":
